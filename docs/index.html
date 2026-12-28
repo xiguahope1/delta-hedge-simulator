@@ -4,15 +4,40 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Delta hedge simulator</title>
 <style>
-:root{color-scheme:light dark;font:15px system-ui;--accent:#168777;--line:#88949b55}
-body{margin:0}main{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,3fr);gap:24px}
-aside,section{border:1px solid var(--line);border-radius:12px;padding:16px}aside{align-self:start}
-label{display:block;margin:16px 0}input[type=range]{width:100%;accent-color:var(--accent)}output{float:right;font-variant-numeric:tabular-nums}
-h2{font-size:1.1rem;margin:0 0 10px}p{margin:8px 0}small{opacity:.75}
-canvas{display:block;width:100%;height:245px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:right;padding:6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
-.metrics{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:14px}.metrics strong{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
-@media(max-width:640px){main{grid-template-columns:1fr;gap:12px}canvas{height:200px}}
+:root{color-scheme:dark;font:15px/1.5 system-ui,sans-serif;color:#edf3f7;background:#101820;--accent:#54cbb1;--line:#344653;--muted:#a8bbc8}
+*{box-sizing:border-box}
+body{margin:0}
+.shell{width:min(1200px,100%);margin:auto;padding:clamp(20px,5vw,64px) clamp(16px,4vw,40px)}
+header{margin-bottom:26px}
+header a{color:var(--accent);font-size:.9rem;text-underline-offset:4px}
+h1{font-size:clamp(2rem,5vw,3rem);margin:8px 0 4px;line-height:1.12;letter-spacing:-.035em}
+header p,small{color:var(--muted)}
+main{display:grid;grid-template-columns:minmax(220px,270px) minmax(0,1fr);gap:20px}
+aside,section{border:1px solid var(--line);border-radius:16px;padding:clamp(14px,2vw,23px);background:#18242e}
+aside{align-self:start}
+label{display:block;margin:18px 0}
+select{margin-left:8px;padding:4px 9px;border:1px solid var(--line);border-radius:6px}
+input[type=range]{display:block;width:100%;margin:7px 0 0;accent-color:var(--accent)}
+output{float:right;color:var(--accent);font-weight:650;font-variant-numeric:tabular-nums}
+h2{font-size:1.1rem;margin:0 0 10px}
+p{margin:8px 0}
+canvas{display:block;width:100%;height:clamp(200px,32vw,290px)}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-variant-numeric:tabular-nums;font-size:.9rem}
+th,td{text-align:right;padding:8px 5px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:22px}
+.metrics div{border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--muted);font-size:.83rem}
+.metrics strong{display:block;font-size:clamp(1.1rem,2.5vw,1.55rem);color:#edf3f7;font-variant-numeric:tabular-nums}
+#attribution{margin-top:13px;color:var(--muted);font-size:.9rem}
+@media(max-width:700px){main{grid-template-columns:1fr;gap:14px}}
+@media(max-width:380px){.metrics{grid-template-columns:1fr}.metrics strong{display:inline;margin-left:8px}}
 </style>
+<div class="shell">
+<header>
+<a href="https://github.com/xiguahope1/delta-hedge-simulator">View source on GitHub</a>
+<h1>Delta Hedging Simulator</h1>
+<p>Compare the P&amp;L of a short European option across hedge schedules. Drag the sliders to see how volatility, rebalancing and trading costs affect the outcome.</p>
+</header>
 <main>
 <aside>
 <h2>Scenario settings</h2>
@@ -40,6 +65,7 @@ canvas{display:block;width:100%;height:245px}table{width:100%;border-collapse:co
 <small id="status" role="status">Calculating…</small>
 </section>
 </main>
+</div>
 <script id="engine" type="text/plain">
 const steps = 252, dt = 0.25 / steps, growth = Math.exp(0.04 * dt);
 const future = Array.from({length: steps + 1}, (_, i) => Math.exp(0.04 * dt * (steps - i)));
