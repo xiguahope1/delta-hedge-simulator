@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delta hedge simulator</title>
+<style>
+:root{color-scheme:light dark;font:15px system-ui;--accent:#168777;--line:#88949b55}
+body{margin:0}main{display:grid;grid-template-columns:minmax(200px,1fr) minmax(0,3fr);gap:24px}
+aside,section{border:1px solid var(--line);border-radius:12px;padding:16px}aside{align-self:start}
+label{display:block;margin:16px 0}input[type=range]{width:100%;accent-color:var(--accent)}output{float:right;font-variant-numeric:tabular-nums}
+h2{font-size:1.1rem;margin:0 0 10px}p{margin:8px 0}small{opacity:.75}
+canvas{display:block;width:100%;height:245px}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{text-align:right;padding:6px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}
+.metrics{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:14px}.metrics strong{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
+@media(max-width:640px){main{grid-template-columns:1fr;gap:12px}canvas{height:200px}}
+</style>
+<main>
+<aside>
+<h2>Scenario settings</h2>
+<label>Option <select id="kind"><option>Call</option><option>Put</option></select></label>
+<label>Stock volatility (%) <output id="market-value">20</output><input id="market" type="range" min="5" max="60" value="20"></label>
+<label>Pricing volatility (%) <output id="pricing-value">20</output><input id="pricing" type="range" min="5" max="60" value="20"></label>
+<label>Bars between trades <output id="every-value">5</output><input id="every" type="range" min="1" max="63" value="5"></label>
+<label>Execution cost (bps) <output id="fee-value">5</output><input id="fee" type="range" min="0" max="25" value="5"></label>
+<small>$100 spot and strike · 252 bars over three months · 4% funding and drift</small>
+</aside>
+<section>
+<div class="metrics">
+<div>Mean terminal P&amp;L<strong id="pnl">–</strong></div>
+<div>P&amp;L RMSE<strong id="rmse">–</strong></div>
+<div>Mean execution cost<strong id="cost">–</strong></div>
+</div>
+<h2>Terminal P&amp;L distribution</h2>
+<canvas id="chart" aria-label="Histogram of terminal P&L by hedge schedule" role="img"></canvas>
+<small>Teal: selected hedge · Purple: every bar · Horizontal axis: P&amp;L per option share</small>
+<table>
+<thead><tr><th>Scenario</th><th>Mean P&amp;L</th><th>RMSE</th><th>5th percentile</th></tr></thead>
+<tbody id="scenarios"></tbody>
+</table>
+<p id="attribution"></p>
+<small id="status" role="status">Calculating…</small>
+</section>
+</main>
+<script id="engine" type="text/plain">
+const steps = 252, dt = 0.25 / steps, growth = Math.exp(0.04 * dt);
+const future = Array.from({length: steps + 1}, (_, i) => Math.exp(0.04 * dt * (steps - i)));
+
+// Seeded Box-Muller shocks, shared across scenarios and slider settings.
+let seed = 42;
+function uniform() {
+  seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  return (seed + 0.5) / 4294967296;
+}
+const shocks = new Float64Array(5000 * steps);
+for (let i = 0; i < shocks.length; i += 2) {
+  const radius = Math.sqrt(-2 * Math.log(uniform())), angle = 2 * Math.PI * uniform();
+  shocks[i] = radius * Math.cos(angle);
+  shocks[i + 1] = radius * Math.sin(angle);
+}
+
+function cdf(x) {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const tail = 0.3989422804014327 * Math.exp(-0.5 * x * x)
+    * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return x < 0 ? tail : 1 - tail;
+}
+
+let grid;
+function priceGrid(market, vol, put, n) {
+  if (grid && grid.market === market && grid.vol === vol && grid.put === put && grid.n >= n) return grid;
+  const widths = Array.from({length: steps}, (_, i) => vol * Math.sqrt((steps-i)*dt));
+  const carry = Array.from({length: steps}, (_, i) => (0.04 + vol*vol/2)*(steps-i)*dt);
+  const d1 = carry[0] / widths[0];
+  const premium = 100 * (put
+    ? Math.exp(-0.04 * 0.25) * cdf(widths[0] - d1) - cdf(-d1)
+    : cdf(d1) - Math.exp(-0.04 * 0.25) * cdf(d1 - widths[0]));
+  const moves = new Float64Array(n * (steps + 1));
+  const deltas = new Float64Array(moves.length);
+  const drift = (0.04 - market * market / 2) * dt, diffusion = market * Math.sqrt(dt);
+  for (let p = 0; p < n; p++) {
+    const offset = p * (steps + 1);
+    let log = 0;
+    for (let i = 0; i <= steps; i++) {
+      moves[offset+i] = 100 * Math.exp(log);
+      if (i < steps) {
+        deltas[offset+i] = cdf((log + carry[i]) / widths[i]) - Number(put);
+        log += drift + diffusion * shocks[p*steps+i];
+      }
+    }
+  }
+  grid = {market, vol, put, n, premium, moves, deltas};
+  return grid;
+}
+
+self.onmessage = ({data: {id, settings, n}}) => {
+  const {market, vol, put, every, bps} = settings;
+  const {premium, moves, deltas} = priceGrid(market, vol, put, n);
+  const selected = [], baseline = [], free = [];
+  let base = 0, stale = 0, friction = 0;
+  for (let p = 0; p < n; p++) {
+    const offset = p * (steps + 1);
+    let last = 0, held = 0, baseGain = 0, staleGain = 0, baseTurnover = 0, turnover = 0;
+    for (let i = 0; i < steps; i++) {
+      const spot = moves[offset + i], delta = deltas[offset + i];
+      const fundedMove = (moves[offset+i+1] - growth * spot) * future[i+1];
+      const expirySpot = spot * future[i];
+      baseGain += delta * fundedMove;
+      baseTurnover += Math.abs(delta - last) * expirySpot;
+      last = delta;
+      if (i % every === 0) {
+        turnover += Math.abs(delta - held) * expirySpot;
+        held = delta;
+      }
+      staleGain += (held - delta) * fundedMove;
+    }
+    const expiry = moves[offset + steps], payoff = Math.max((put ? -1 : 1) * (expiry - 100), 0);
+    const baseError = premium * future[0] + baseGain - payoff;
+    const cost = (turnover + Math.abs(held) * expiry) * bps / 10000;
+    selected.push(baseError + staleGain - cost);
+    baseline.push(baseError - (baseTurnover + Math.abs(last) * expiry) * bps / 10000);
+    free.push(baseError + staleGain);
+    base += baseError;
+    stale += staleGain;
+    friction += cost;
+  }
+  self.postMessage({id, n, selected, baseline, free, base: base/n, stale: stale/n, friction: friction/n});
+};
+</script>
+<script>
+const get = id => document.getElementById(id);
+const fields = ['market', 'pricing', 'every', 'fee'];
+const worker = new Worker(URL.createObjectURL(new Blob([get('engine').textContent], {type:'text/javascript'})));
+const money = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD'});
+let latest, pending = false, queued, counter = 0, fullTimer;
+
+function draw(data) {
+  const canvas = get('chart'), {width, height} = canvas.getBoundingClientRect();
+  const ratio = devicePixelRatio || 1;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(ratio, ratio);
+  const min = Math.min(0, ...data.selected, ...data.baseline), max = Math.max(0, ...data.selected, ...data.baseline);
+  const span = max - min || 1, left = 22, right = width - 22, floor = height - 28;
+  const bins = 40, histogram = values => {
+    const counts = Array(bins).fill(0);
+    for (const x of values) counts[Math.min(bins-1, Math.floor((x-min)/span*bins))]++;
+    return counts;
+  };
+  const a = histogram(data.selected), b = histogram(data.baseline), peak = Math.max(...a, ...b, 1);
+  ctx.strokeStyle = '#87939d'; ctx.fillStyle = '#87939d'; ctx.font = '12px system-ui';
+  ctx.textAlign = 'center';
+  ctx.beginPath(); ctx.moveTo(left, floor); ctx.lineTo(right, floor); ctx.stroke();
+  for (let i=0;i<=4;i++) ctx.fillText((min + i*span/4).toFixed(2), left + i*(right-left)/4, height-7);
+  const zero = left - min/span*(right-left);
+  ctx.beginPath(); ctx.moveTo(zero, 6); ctx.lineTo(zero, floor); ctx.stroke();
+  for (const [counts, color] of [[b, '#795bc4'], [a, '#168777']]) {
+    ctx.beginPath(); ctx.lineWidth = 2; ctx.strokeStyle = color;
+    ctx.moveTo(left,floor);
+    counts.forEach((count,i) => {
+      const y = floor - count/peak*(floor-12), w = (right-left)/bins;
+      ctx.lineTo(left+i*w,y); ctx.lineTo(left+(i+1)*w,y);
+    });
+    ctx.lineTo(right,floor); ctx.stroke();
+  }
+}
+
+function stats(values) {
+  const sorted = [...values].sort((a,b) => a-b);
+  const index = (sorted.length - 1) * 0.05, lower = Math.floor(index);
+  const p05 = sorted[lower] + (index-lower)*(sorted[lower+1]-sorted[lower]);
+  return [values.reduce((sum,v)=>sum+v,0)/values.length,
+          Math.sqrt(values.reduce((sum,v)=>sum+v*v,0)/values.length), p05];
+}
+
+function send(n) {
+  const settings = {market:+get('market').value/100, vol:+get('pricing').value/100,
+    put:get('kind').value==='Put', every:+get('every').value, bps:+get('fee').value};
+  queued = {id:++counter, settings, n};
+  dispatch();
+}
+
+function dispatch() {
+  if (pending || !queued) return;
+  pending = true;
+  worker.postMessage(queued);
+  queued = undefined;
+}
+
+worker.onmessage = ({data}) => {
+  pending = false;
+  if (!latest || data.id > latest.id) {
+    latest = data;
+    draw(data);
+    const selected = stats(data.selected);
+    get('pnl').textContent = money.format(selected[0]);
+    get('rmse').textContent = money.format(selected[1]);
+    get('cost').textContent = money.format(data.friction);
+    const rows = [['Selected hedge', selected], ['Every bar', stats(data.baseline)], ['Selected hedge, zero cost', stats(data.free)]];
+    get('scenarios').innerHTML = rows.map(([label, values]) => '<tr><td>'+label+'</td>'+values.map(v=>'<td>'+money.format(v)+'</td>').join('')+'</tr>').join('');
+    get('attribution').textContent = 'Mean P&L: '+money.format(data.base)+' replication error, '+money.format(data.stale)+' stale delta, '+money.format(data.friction)+' execution cost deducted.';
+    get('status').textContent = data.n === 5000 ? '5,000 simulated paths' : '600-path preview · refining after input settles';
+  }
+  dispatch();
+};
+
+worker.onerror = () => {get('status').textContent = 'The browser simulation could not start.';};
+window.addEventListener('resize', () => {if(latest) draw(latest);});
+for (const id of [...fields,'kind']) {
+  get(id).addEventListener('input', () => {
+    if (fields.includes(id)) get(id+'-value').textContent = get(id).value;
+    send(600);
+    clearTimeout(fullTimer);
+    fullTimer = setTimeout(()=>send(5000), 180);
+  });
+}
+send(5000);
+</script>
