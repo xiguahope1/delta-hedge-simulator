@@ -31,6 +31,24 @@ th:first-child,td:first-child{text-align:left}
 #attribution{margin-top:13px;color:var(--muted);font-size:.9rem}
 @media(max-width:700px){main{grid-template-columns:1fr;gap:14px}}
 @media(max-width:380px){.metrics{grid-template-columns:1fr}.metrics strong{display:inline;margin-left:8px}}
+
+@media(min-width:701px){
+  .shell{width:min(1320px,100%);padding:clamp(18px,3.5vh,36px) clamp(20px,3vw,42px)}
+  header{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:20px;align-items:center;margin-bottom:16px}
+  header a{grid-column:2;grid-row:1;justify-self:end}
+  h1{grid-column:1;grid-row:1;margin:0;font-size:clamp(1.85rem,3.4vw,2.6rem)}
+  header p{grid-column:1/-1;margin:5px 0 0;max-width:90ch}
+  main{grid-template-columns:minmax(206px,248px) minmax(0,1fr);gap:16px}
+  aside,section{padding:16px}
+  aside label{margin:14px 0}
+  .metrics{margin-bottom:12px}
+  .metrics div{padding:6px 10px}
+  section h2{margin-bottom:4px}
+  canvas{height:clamp(155px,calc(100vh - 455px),285px)}
+  table{margin-top:6px}
+  th,td{padding-block:5px}
+  #attribution{margin:8px 0 3px}
+}
 </style>
 <div class="shell">
 <header>
