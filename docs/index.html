@@ -1,14 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" prefix="og: https://ogp.me/ns#">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Delta hedge simulator</title>
 <meta property="og:type" content="website">
 <meta property="og:title" content="Delta Hedging Simulator">
+<meta name="description" content="Explore how hedge frequency, volatility and trading costs affect terminal P&amp;L across 5,000 simulated stock paths.">
 <meta property="og:description" content="Explore how hedge frequency, volatility and trading costs affect terminal P&amp;L across 5,000 simulated stock paths.">
 <meta property="og:url" content="https://xiguahope1.github.io/delta-hedge-simulator/">
 <meta property="og:image" content="https://xiguahope1.github.io/delta-hedge-simulator/cover.png">
 <meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="2048">
+<meta property="og:image:height" content="1103">
 <meta property="og:image:alt" content="Delta Hedging Simulator dashboard with scenario sliders, P&amp;L distributions and a hedge comparison table.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Delta Hedging Simulator">
@@ -62,6 +66,8 @@ th:first-child,td:first-child{text-align:left}
   #attribution{margin:8px 0 3px}
 }
 </style>
+</head>
+<body>
 <div class="shell">
 <header>
 <a href="https://github.com/xiguahope1/delta-hedge-simulator">View source on GitHub</a>
@@ -271,3 +277,5 @@ for (const id of [...fields,'kind']) {
 }
 send(5000);
 </script>
+</body>
+</html>
